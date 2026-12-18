@@ -3392,8 +3392,13 @@ export function createDaemonRequestHandler(deps: {
       const confidential = confidentialErrorStatus(error);
       if (confidential) {
         res.writeHead(confidential.status, { "Content-Type": "application/json" });
+        const hint = CONFIDENTIAL_ERROR_HINTS[confidential.code];
         res.end(
-          JSON.stringify({ error: message, error_type: confidential.code, request_id: lifecycle.requestId }),
+          JSON.stringify({
+            error: hint ? `${message.replace(/\.?$/, ".")} ${hint}` : message,
+            error_type: confidential.code,
+            request_id: lifecycle.requestId,
+          }),
         );
         return;
       }
@@ -3450,6 +3455,16 @@ export function confidentialErrorStatus(error: unknown): { status: number; code:
   if (CONFIDENTIAL_UPSTREAM_CODES.has(e.code)) return { status: 502, code: e.code };
   return undefined;
 }
+
+/**
+ * What a caller can do next, after the SDK's message. A confidential request
+ * fails closed: it is never retried on the plain path.
+ */
+const CONFIDENTIAL_ERROR_HINTS: Record<string, string> = {
+  no_confidential_provider:
+    "Nothing was sent: with x-routstr-verify: confidential, a request is refused rather than sent to a node that could read it. " +
+    "Choose another model, or switch to another provider.",
+};
 
 /** Node statuses of a `request_refused` answered as they are (the rest: 502). */
 const REFUSAL_STATUSES_KEPT = new Set([401, 402, 403, 429]);

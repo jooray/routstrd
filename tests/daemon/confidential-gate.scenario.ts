@@ -266,7 +266,10 @@ for (const deps of [stubDeps, enabled]) {
 }
 
 // No node serves the model confidentially (routed or pinned): the caller's
-// error, 400 no_confidential_provider with the SDK's message.
+// error, 400 no_confidential_provider with the SDK's message and what to do.
+const NO_PROVIDER_HINT =
+  "Nothing was sent: with x-routstr-verify: confidential, a request is refused rather than sent to a node that could read it. " +
+  "Choose another model, or switch to another provider.";
 for (const message of [
   "No provider offers model m confidentially",
   "Provider http://127.0.0.1:9/ does not offer model m confidentially",
@@ -283,7 +286,7 @@ for (const message of [
   assert(r.status === 400, `no confidential provider: status ${r.status}, body ${r.body}`);
   const body = JSON.parse(r.body) as { error?: string; error_type?: string };
   assert(body.error_type === "no_confidential_provider", `no confidential provider: body ${r.body}`);
-  assert(body.error === message, `no confidential provider: body ${r.body}`);
+  assert(body.error === `${message}. ${NO_PROVIDER_HINT}`, `no confidential provider: body ${r.body}`);
 }
 
 // The same through the SDK's own routing: a node lists the model, but not
@@ -320,7 +323,7 @@ for (const message of [
     assert(r.status === 400, `SDK, pin ${pin}: status ${r.status}, body ${r.body}`);
     const body = JSON.parse(r.body) as { error?: string; error_type?: string };
     assert(body.error_type === "no_confidential_provider", `SDK, pin ${pin}: body ${r.body}`);
-    assert(body.error === message, `SDK, pin ${pin}: body ${r.body}`);
+    assert(body.error === `${message}. ${NO_PROVIDER_HINT}`, `SDK, pin ${pin}: body ${r.body}`);
   }
 }
 
