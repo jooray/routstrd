@@ -1,5 +1,5 @@
 import { createServer } from "http";
-import { existsSync, unlinkSync } from "fs";
+import { existsSync, unlinkSync, writeFileSync } from "fs";
 import {
   ProviderManager,
   MintDiscovery,
@@ -345,7 +345,7 @@ export async function runDaemon(argv: string[] = process.argv): Promise<void> {
     }),
   );
 
-  Bun.write(PID_FILE, String(process.pid));
+  writeFileSync(PID_FILE, String(process.pid));
 
   try {
     if (existsSync(SOCKET_PATH)) {

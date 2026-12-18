@@ -1,3 +1,4 @@
+import { spawn } from "child_process";
 import {
   closeSync,
   existsSync,
@@ -9,7 +10,7 @@ import { logger } from "./utils/logger";
 import { CONFIG_DIR, LOGS_DIR } from "./utils/config";
 import { withCrossProcessLock } from "./utils/process-lock";
 import { urlHosts } from "./utils/daemon-client";
-import { daemonSpawnCommand } from "./runtime";
+import { daemonSpawnCommand, exited } from "./runtime";
 
 const DAEMON_STARTUP_LOCK_PATH = `${CONFIG_DIR}/routstrd-startup.lock`;
 const DEBUG_LOG_PATH = `${CONFIG_DIR}/debug.log`;
@@ -157,10 +158,9 @@ async function startDaemonUnlocked(
     : 0;
   const debugLogFd = openSync(DEBUG_LOG_PATH, "a");
 
-  const proc = Bun.spawn(daemonSpawnCommand(args), {
-    stdout: debugLogFd,
-    stderr: debugLogFd,
-    stdin: "ignore",
+  const [command, ...commandArgs] = daemonSpawnCommand(args);
+  const proc = spawn(command!, commandArgs, {
+    stdio: ["ignore", debugLogFd, debugLogFd],
     detached: true,
   });
 
@@ -170,7 +170,7 @@ async function startDaemonUnlocked(
   // leave a detached process holding the wallet locks. `detached` makes it a group leader.
   const killSpawnedDaemon = (): void => {
     try {
-      process.kill(-proc.pid, "SIGTERM");
+      process.kill(-proc.pid!, "SIGTERM");
     } catch {
       // Already exited.
     }
@@ -183,7 +183,7 @@ async function startDaemonUnlocked(
   process.once("SIGTERM", abandonOnSignal);
 
   let exitCode: number | null = null;
-  proc.exited.then((code) => {
+  exited(proc).then((code) => {
     exitCode = code;
   });
 

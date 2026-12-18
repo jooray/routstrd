@@ -1,6 +1,8 @@
+import { execFile } from "child_process";
 import { homedir } from "os";
 import { join, sep } from "path";
-import { isStandaloneExecutable } from "../runtime";
+import { promisify } from "util";
+import { isStandaloneExecutable, mainPath as runningMainPath } from "../runtime";
 import { VERSION } from "../version";
 import { getLatestStandaloneRelease } from "./standalone-update";
 
@@ -51,12 +53,7 @@ export async function getGlobalPackageVersion(
   packageName: string,
 ): Promise<string | null> {
   try {
-    const proc = Bun.spawn(["bun", "pm", "ls", "-g"], {
-      stdout: "pipe",
-      stderr: "ignore",
-    });
-    const output = await new Response(proc.stdout).text();
-    await proc.exited;
+    const { stdout: output } = await promisify(execFile)("bun", ["pm", "ls", "-g"]);
     // Lines look like:  ├── routstrd@0.3.10   or   └── @routstr/cocod@0.0.24
     const escaped = packageName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     const match = output.match(new RegExp(`${escaped}@([^\\s]+)`));
@@ -87,7 +84,7 @@ export function getGlobalInstallDir(): string {
  */
 export function isRunningGlobalInstall(
   packageName: string,
-  mainPath: string = Bun.main,
+  mainPath: string = runningMainPath(),
   globalDir: string = getGlobalInstallDir(),
 ): boolean {
   const packageDir = join(globalDir, packageName);
@@ -182,7 +179,7 @@ export interface RoutstrdCheckDeps {
   version: string;
   /** Bound applied to the network lookups. */
   timeoutMs: number;
-  /** Resolved entry path of the running code (defaults to `Bun.main`). */
+  /** Resolved entry path of the running code (defaults to `Bun.main` or Node's `argv[1]`). */
   mainPath: string;
   /** Global install root, see `getGlobalInstallDir`. */
   globalDir: string;
@@ -206,7 +203,7 @@ export async function checkRoutstrdUpdate(
   const standalone = deps.standalone ?? isStandaloneExecutable();
   const version = deps.version ?? VERSION;
   const timeoutMs = deps.timeoutMs ?? INTERACTIVE_CHECK_TIMEOUT_MS;
-  const mainPath = deps.mainPath ?? Bun.main;
+  const mainPath = deps.mainPath ?? runningMainPath();
   const globalDir = deps.globalDir ?? getGlobalInstallDir();
   const getLatestStandalone =
     deps.getLatestStandalone ??
