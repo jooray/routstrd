@@ -50,7 +50,10 @@ import {
   setAutomaticRefreshAction,
 } from "./utils/clients";
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "fs";
-import { execSync } from "child_process";
+import { open } from "fs/promises";
+import { execSync, spawn } from "child_process";
+import { createInterface } from "readline";
+import { text } from "stream/consumers";
 import { dirname, join, resolve } from "path";
 import {
   CONFIG_DIR,
@@ -101,7 +104,7 @@ import {
   getGlobalPackageVersion,
   getLatestNpmVersion,
 } from "./utils/update-checker.ts";
-import { isStandaloneExecutable, pm2DaemonArgs } from "./runtime";
+import { exited, isBun, isStandaloneExecutable, pm2DaemonArgs } from "./runtime";
 import { VERSION } from "./version";
 import {
   buildImageRequest,
@@ -416,6 +419,12 @@ async function applyRoutstrdUpdate(): Promise<boolean> {
     return true;
   }
 
+  if (!isBun) {
+    throw new Error(
+      "routstrd runs on Node here; update it with the package manager that installed it.",
+    );
+  }
+
   const installed = await getGlobalPackageVersion("routstrd");
   const latest = await getLatestNpmVersion("routstrd");
 
@@ -434,11 +443,8 @@ async function applyRoutstrdUpdate(): Promise<boolean> {
   const toPart = latest ? ` to v${latest}` : "";
   console.log(`Updating routstrd${fromPart}${toPart}...`);
 
-  const proc = Bun.spawn(["bun", "install", "-g", "routstrd"], {
-    stdout: "inherit",
-    stderr: "inherit",
-  });
-  if ((await proc.exited) !== 0) {
+  const proc = spawn("bun", ["install", "-g", "routstrd"], { stdio: "inherit" });
+  if ((await exited(proc)) !== 0) {
     throw new Error("Failed to update routstrd.");
   }
   console.log("routstrd updated successfully.\n");
@@ -469,7 +475,7 @@ function recordUpdateApplied(newVersion: string | null): void {
  * answer (bare Enter) is treated as yes.
  */
 async function confirmUpdate(current: string, latest: string): Promise<boolean> {
-  const rl = require("readline").createInterface({
+  const rl = createInterface({
     input: process.stdin,
     output: process.stdout,
   });
@@ -1833,7 +1839,7 @@ async function readImagePrompt(parts: string[] | undefined): Promise<string> {
   if (process.stdin.isTTY) {
     console.error("Reading the prompt from stdin; end it with Ctrl+D.");
   }
-  return (await Bun.stdin.text()).trim();
+  return (await text(process.stdin)).trim();
 }
 
 /**
@@ -3141,7 +3147,7 @@ async function requireNpubName(
     process.exit(1);
   }
 
-  const rl = require("readline").createInterface({
+  const rl = createInterface({
     input: process.stdin,
     output: process.stdout,
   });
@@ -4128,7 +4134,7 @@ walletCmd
         process.exitCode = 1;
         return;
       }
-      const rl = require("readline").createInterface({ input: process.stdin, output: process.stdout });
+      const rl = createInterface({ input: process.stdin, output: process.stdout });
       const answer = await new Promise<string>((resolve) => {
         rl.question("WARNING: Reclaiming invalidates outstanding unclaimed tokens, even if recipients still hold them. Mint fees may apply. Continue? [y/N] ", (value: string) => {
           rl.close();
@@ -4199,7 +4205,7 @@ walletCmd
       }
 
       if (!options.dryRun && !options.yes) {
-        const rl = require("readline").createInterface({
+        const rl = createInterface({
           input: process.stdin,
           output: process.stdout,
         });
@@ -4320,7 +4326,7 @@ walletCmd
       }
 
       if (!options.dryRun && !options.yes) {
-        const rl = require("readline").createInterface({
+        const rl = createInterface({
           input: process.stdin,
           output: process.stdout,
         });
@@ -4517,7 +4523,7 @@ walletCmd
       }
 
       if (!options.yes) {
-        const rl = require("readline").createInterface({
+        const rl = createInterface({
           input: process.stdin,
           output: process.stdout,
         });
@@ -4720,7 +4726,7 @@ walletSendCmd
         process.exitCode = 1;
         return;
       }
-      const rl = require("readline").createInterface({
+      const rl = createInterface({
         input: process.stdin,
         output: process.stdout,
       });
@@ -4855,7 +4861,7 @@ nwcCmd
   .action(async (connectionString?: string) => {
     if (!connectionString) {
       // Interactive mode: prompt for connection string
-      const rl = require("readline").createInterface({
+      const rl = createInterface({
         input: process.stdin,
         output: process.stdout,
       });
@@ -5007,11 +5013,8 @@ serviceCmd
     try {
       await stopLegacyCocod();
 
-      const proc = Bun.spawn(["pm2", ...pm2DaemonArgs()], {
-        stdout: "inherit",
-        stderr: "inherit",
-      });
-      if ((await proc.exited) !== 0) throw new Error("PM2 exited with an error");
+      const proc = spawn("pm2", pm2DaemonArgs(), { stdio: "inherit" });
+      if ((await exited(proc)) !== 0) throw new Error("PM2 exited with an error");
 
       console.log("\n✅ routstrd is now managed by PM2.");
       console.log("\nTo ensure it starts on system reboot, run:");
@@ -5086,7 +5089,7 @@ program
     const modes: Array<"apikeys" | "xcashu"> = ["apikeys", "xcashu"];
 
     const selectedIndex = await new Promise<number>((resolve) => {
-      const rl = require("readline").createInterface({
+      const rl = createInterface({
         input: process.stdin,
         output: process.stdout,
       });
@@ -5170,8 +5173,14 @@ async function followLogFile(file: string, lines: number): Promise<void> {
       continue;
     }
 
-    const text = await Bun.file(file).slice(position, size).text();
-    process.stdout.write(text);
+    const handle = await open(file, "r");
+    try {
+      const chunk = Buffer.alloc(size - position);
+      const { bytesRead } = await handle.read(chunk, 0, chunk.length, position);
+      process.stdout.write(chunk.subarray(0, bytesRead));
+    } finally {
+      await handle.close();
+    }
     position = size;
   }
 }

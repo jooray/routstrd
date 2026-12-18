@@ -1,4 +1,5 @@
 import { existsSync } from "fs";
+import { readFile } from "fs/promises";
 import { daemonErrorMessage } from "./api-error";
 import { startDaemon } from "../start-daemon";
 import {
@@ -26,7 +27,7 @@ export interface CommandResponse {
 export async function loadConfig(): Promise<RoutstrdConfig> {
   try {
     if (existsSync(CONFIG_FILE)) {
-      const content = await Bun.file(CONFIG_FILE).text();
+      const content = await readFile(CONFIG_FILE, "utf8");
       return { ...DEFAULT_CONFIG, ...JSON.parse(content) };
     }
   } catch (error) {

@@ -1,4 +1,4 @@
-import { mkdir } from "fs/promises";
+import { mkdir, readFile } from "fs/promises";
 import {
   chmodSync,
   existsSync,
@@ -174,7 +174,7 @@ export async function loadDaemonConfig(): Promise<RoutstrdConfig> {
   try {
     if (existsSync(CONFIG_FILE)) {
       repairConfigPermissions();
-      const content = await Bun.file(CONFIG_FILE).text();
+      const content = await readFile(CONFIG_FILE, "utf8");
       const merged = mergeConfig(content);
       unreadable = undefined;
       return merged;
